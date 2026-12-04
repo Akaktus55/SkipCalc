@@ -140,7 +140,11 @@ function render() {
   const plans=state.weeks || {};
   const effectiveWeek=Object.keys(plans).sort().reverse().find(start=>start<=week);
   const lessons=effectiveWeek ? plans[effectiveWeek] : state.lessons;
-  el('weekNav').hidden=view!=='week';
+  const weeklyView=view==='week';
+  el('dateNav').hidden=!weeklyView && view!=='today';
+  el('prevDate').textContent=weeklyView?'← Poprzedni tydzień':'← Poprzedni dzień';
+  el('currentDate').textContent=weeklyView?'Bieżący':'Dzisiaj';
+  el('nextDate').textContent=weeklyView?'Następny tydzień →':'Następny dzień →';
   el('weekRange').hidden=view!=='week';
   const sunday=localDate(week);
   sunday.setDate(sunday.getDate()+6);
@@ -176,18 +180,19 @@ function render() {
 }
 el('date').textContent=now.toLocaleDateString('pl',{weekday:'long',day:'numeric',month:'long'});
 el('selected').value=today;el('selected').onchange=render;
-function moveWeek(direction) {
-  const date=localDate(mondayKey(localDate(el('selected').value || today)));
-  date.setDate(date.getDate()+direction*7);
+function moveDate(direction) {
+  const selected=localDate(el('selected').value || iso(new Date()));
+  const date=view==='week' ? localDate(mondayKey(selected)) : selected;
+  date.setDate(date.getDate()+direction*(view==='week'?7:1));
   el('selected').value=iso(date);
   render();
 }
-el('prevWeek').onclick=()=>moveWeek(-1);
-el('nextWeek').onclick=()=>moveWeek(1);
-el('currentWeek').onclick=()=>{el('selected').value=iso(new Date());render()};
+el('prevDate').onclick=()=>moveDate(-1);
+el('nextDate').onclick=()=>moveDate(1);
+el('currentDate').onclick=()=>{el('selected').value=iso(new Date());render()};
 el('cutoff').max=today;
 for (const id of ['today','week','historyBtn','importBtn']) el(id).onclick=()=>{
-  view=id;if(id==='today') el('selected').value=today;
+  view=id;if(id==='today') el('selected').value=iso(new Date());
   el('msg').textContent='';render();
 };
 el('period').onchange=()=>{save({...state,period:el('period').value});render()};

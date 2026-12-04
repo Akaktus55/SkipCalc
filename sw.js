@@ -1,4 +1,4 @@
-const cacheName = 'moj-plan-shell-v22';
+const cacheName = 'moj-plan-shell-v23';
 const assets = ['./', './index.html', './main.js', './schedule.txt', './manifest.webmanifest',
   './icon-180.png', './icon-192.png', './icon-512.png'];
 const urls = new Set(assets.map(path => new URL(path, self.registration.scope).href));
