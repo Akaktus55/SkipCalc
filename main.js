@@ -79,9 +79,9 @@ function tally(subject,scope) {
     added++;
     if (mark.present) present++;
   }
-  return {present,total,added,base,rate:base && !base.counts ? base.value : total ? 100*present/total : null};
+  return {present,total,added,base,cutoff,rate:base && !base.counts ? base.value : total ? 100*present/total : null};
 }
-function lessonCard(lesson,date) {
+function lessonCard(lesson,date,clock) {
   const t=tally(lesson.name,state.period);
   const card=element('article','');
   const below45 = t.rate !== null && t.rate < 45;
@@ -106,11 +106,16 @@ function lessonCard(lesson,date) {
     const skip=Math.min(left,annual.present+left-Math.ceil((annual.total+left)/2));
     card.append(element('p',skip<0?'Prognoza roczna poniżej 50%.':'Do końca roku możesz opuścić '+skip+' z '+left+' przewidywanych lekcji.'));
   }
-  if (date>today) return card;
+  if (date>iso(clock)) return card;
   const key=JSON.stringify([date,lesson.time,normalize(lesson.name)]);
   const matchingMarks=Object.entries(state.marks || {}).filter(([id,mark])=>
     mark.date===date && subjectKey(mark.subject)===subjectKey(lesson.name) && JSON.parse(id)[1]===lesson.time);
   const mark=matchingMarks.at(-1)?.[1];
+  if (!mark && date>annual.cutoff && date>t.cutoff && new Date(date+'T'+lesson.time)<=clock) {
+    const reminder=element('p','Frekwencja nieuzupełniona');
+    reminder.className='attendance-reminder';
+    card.append(reminder);
+  }
   for (const [label,present] of [['Byłem',true],['Nie było mnie',false]]) {
     const button=element('button',label);
     const active=mark?.present===present;
@@ -161,13 +166,17 @@ function render() {
     if (!names.length) el('msg').textContent='Najpierw zaimportuj tydzień w zakładce Import.';
   }
   const list=el('list');list.replaceChildren();
+  const clock=new Date();
   for (const day of view==='week'?[1,2,3,4,5,6,0]:[selected.getDay()]) {
     const date=localDate(week);date.setDate(date.getDate()+(day+6)%7);
     list.append(element('h2',days[day]+' · '+date.toLocaleDateString('pl',{day:'numeric',month:'long'})));
     const rows=lessons.filter(l=>l.day===day).sort((a,b)=>a.time.localeCompare(b.time));
     if (!rows.length) list.append(element('small','Brak zapisanych lekcji.'));
-    for (const lesson of rows) list.append(lessonCard(lesson,iso(date)));
+    for (const lesson of rows) list.append(lessonCard(lesson,iso(date),clock));
   }
+  const unmarked=list.querySelectorAll('.attendance-reminder').length;
+  el('attendanceSummary').hidden=!unmarked;
+  el('attendanceSummary').textContent=unmarked ? 'Frekwencja do uzupełnienia: '+unmarked : '';
 }
 el('date').textContent=now.toLocaleDateString('pl',{weekday:'long',day:'numeric',month:'long'});
 el('selected').value=today;el('selected').onchange=render;
