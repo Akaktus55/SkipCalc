@@ -14,7 +14,8 @@ const pe = 'Wychowanie fizyczne';
 function canonicalSubject(name) {
   return /^(wychowanie fizyczne|wf|w\.f\.)(?:$|[\s[(:–—-])/i.test(normalize(name)) ? pe : name;
 }
-const subjectKey = name => normalize(canonicalSubject(name).replace(/\s*\[[^\]]+\]\s*$/, ''));
+const subjectKey = name => normalize(canonicalSubject(name).replace(/\s*\[[^\]]+\]\s*$/, ''))
+  .normalize('NFD').replace(/\p{M}/gu,'').replace(/ł/g,'l');
 const element = (tag,text) => Object.assign(document.createElement(tag),{textContent:text});
 const iso = date => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 const localDate = value => new Date(value+'T12:00:00');
@@ -59,15 +60,20 @@ function migratePE() {
 if (!state.peCanonical) migratePE();
 
 function baseline(subject,scope) {
-  return state.results.find(r=>subjectKey(r.subject)===subjectKey(subject) && r.scope===scope);
+  return state.results.filter(r=>subjectKey(r.subject)===subjectKey(subject) && r.scope===scope)
+    .sort((a,b)=>(b.cutoff || iso(new Date(b.updated))).localeCompare(a.cutoff || iso(new Date(a.updated))) || b.updated-a.updated)[0];
 }
 function tally(subject,scope) {
   const base=baseline(subject,scope);
   let present=base?.counts?.[0] || 0, total=base?.counts?.[1] || 0;
   let added=0;
   const cutoff=base?.cutoff || (base?.counts ? iso(new Date(base.updated)) : '');
-  for (const mark of Object.values(state.marks || {})) {
+  const seen = new Set();
+  for (const [id,mark] of Object.entries(state.marks || {}).reverse()) {
     if (subjectKey(mark.subject)!==subjectKey(subject) || mark.date<=cutoff) continue;
+    const slot = JSON.stringify([mark.date,JSON.parse(id)[1]]);
+    if (seen.has(slot)) continue;
+    seen.add(slot);
     if (scope!=='Rok szkolny' && (!state.split || scope!==(mark.date<state.split?'I półrocze':'II półrocze'))) continue;
     total++;
     added++;
@@ -93,7 +99,9 @@ function lessonCard(lesson,date) {
   }
   if (date>today) return card;
   const key=JSON.stringify([date,lesson.time,normalize(lesson.name)]);
-  const mark=state.marks?.[key];
+  const matchingMarks=Object.entries(state.marks || {}).filter(([id,mark])=>
+    mark.date===date && subjectKey(mark.subject)===subjectKey(lesson.name) && JSON.parse(id)[1]===lesson.time);
+  const mark=matchingMarks.at(-1)?.[1];
   for (const [label,present] of [['Byłem',true],['Nie było mnie',false]]) {
     const button=element('button',label);
     const active=mark?.present===present;
@@ -101,8 +109,8 @@ function lessonCard(lesson,date) {
     button.setAttribute('aria-pressed',String(active));
     button.onclick=()=>{
       const marks={...state.marks};
-      if (active) delete marks[key];
-      else marks[key]={date,subject:lesson.name,present};
+      for (const [id] of matchingMarks) delete marks[id];
+      if (!active) marks[key]={date,subject:lesson.name,present};
       save({...state,marks});render();
     };
     card.append(button,' ');
@@ -160,8 +168,7 @@ el('baseForm').onsubmit=event=>{
   const present=Number(el('present').value),total=Number(el('total').value);
   if (present>total) {el('msg').textContent='Liczba obecności przekracza liczbę rozliczonych lekcji.';return}
   const left=scope==='Rok szkolny' && el('left').value!==''?Number(el('left').value):null;
-  const old=baseline(subject,scope);
-  const results=state.results.filter(r=>r!==old);
+  const results=state.results.filter(r=>r.scope!==scope || subjectKey(r.subject)!==subjectKey(subject));
   results.push({subject,scope,cutoff:el('cutoff').value,counts:[present,total,left],updated:Date.now()});
   save({...state,results});
   el('msg').textContent='Zapisano stan · '+subject;
