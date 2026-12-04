@@ -1,26 +1,94 @@
 <!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#164f42"><title>SkipCalc</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f6f5ee;color:#172f29;font:16px system-ui}main{max-width:620px;margin:auto;padding:28px 18px 70px}h1{font: bold 46px Georgia;margin:12px 0 20px}h2{font-size:20px}button,input,select,textarea{font:inherit;border:1px solid #acb7ac;border-radius:10px;padding:12px;background:white;color:inherit}button{cursor:pointer}button.active,button.primary{background:#164f42;color:white}nav{display:flex;gap:6px;flex-wrap:wrap}label{display:grid;gap:5px;margin:12px 0}article,details{background:white;border-radius:14px;padding:16px;margin:10px 0}summary{cursor:pointer;font-weight:650}small{color:#496052}output{display:block;color:#9a301c}p{line-height:1.55}.green{background:#d6eddb}.yellow{background:#fff0bd}.red{background:#ffdbd3}.gray{background:#e5e7e4}.rate{float:right}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}section{margin-top:24px}
-.heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.heading h1{margin:8px 0}
-#theme{font-size:14px}
-:root[data-theme="dark"]{color-scheme:dark}
-[data-theme="dark"] body{background:#121c18;color:#f0f5ef}
-[data-theme="dark"] article,[data-theme="dark"] details{background:#202e27}
-[data-theme="dark"] :is(button,input,select,textarea){background:#24362d;border-color:#789688;color:#f0f5ef}
-[data-theme="dark"] button:is(.active,.primary,[aria-pressed="true"]){background:#a9d8bd;color:#142d21}
-[data-theme="dark"] small{color:#b4cabb}
-[data-theme="dark"] output{color:#ffb6a4}
-[data-theme="dark"] .green{background:#234c38}
-[data-theme="dark"] .yellow{background:#51431f}
-[data-theme="dark"] .red{background:#592e2c}
-.deep-red{background:#781f2c;color:#fff4f4}
-[data-theme="dark"] .deep-red{background:#45101b;color:#fff4f4}
-.attendance-warning{font-weight:700}
-[data-theme="dark"] .gray{background:#303c37}
-.week-nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.week-nav button{flex:1}.week-nav[hidden]{display:none}
-.attendance-reminder{width:fit-content;padding:4px 8px;border-radius:6px;background:#ffe59a;color:#402b00;font-size:14px;font-weight:650}
-[data-theme="dark"] .attendance-reminder{background:#ffdf86;color:#362500}
+:root {
+  color-scheme: light;
+  --bg: #f3f5ef;
+  --paper: #fffdfa;
+  --ink: #192e27;
+  --muted: #51655b;
+  --line: #cdd8cf;
+  --accent: #185745;
+  --on-accent: #fff;
+  --notice: #ffe59a;
+  --notice-ink: #402b00;
+  --error: #9a301c;
+  --shadow: 0 2px 6px #1937290b;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121c18;
+  --paper: #1d2b24;
+  --ink: #f0f5ef;
+  --muted: #b4cabb;
+  --line: #466155;
+  --accent: #a9d8bd;
+  --on-accent: #142d21;
+  --notice: #ffdf86;
+  --notice-ink: #362500;
+  --error: #ffb6a4;
+  --shadow: none;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px system-ui, sans-serif }
+main { max-width: 680px; margin: auto; padding: 28px clamp(14px, 4vw, 28px) 64px }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 20px }
+h1 { margin: 0; font-size: clamp(32px, 8vw, 48px); line-height: 1.1; letter-spacing: -.055em }
+h2 { font-size: 19px; line-height: 1.3; letter-spacing: -.02em }
+#date { text-transform: capitalize }
+#theme { font-size: 14px; white-space: nowrap }
+small { color: var(--muted) }
+p { line-height: 1.5 }
+nav, .week-nav { display: flex; flex-wrap: wrap; gap: 6px }
+nav { padding: 5px; background: var(--paper); border: 1px solid var(--line); border-radius: 16px }
+nav button { flex: 1 1 auto; border-color: transparent; background: transparent; font-size: 14px; font-weight: 650 }
+.week-nav button { flex: 1 }
+.week-nav[hidden] { display: none }
+button, input, select, textarea {
+  min-height: 44px; max-width: 100%; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--paper); color: var(--ink); font: inherit;
+}
+button { cursor: pointer }
+button:is(.active, .primary, [aria-pressed="true"]) { background: var(--accent); color: var(--on-accent); border-color: transparent }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+section { margin-top: 24px }
+label { display: grid; gap: 6px; margin: 12px 0; min-width: 0; color: var(--muted); font-size: 14px; font-weight: 600 }
+label :is(input, select, textarea) { width: 100%; min-width: 0; font-size: 16px; font-weight: 400 }
+.filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+#weekRange { margin: 12px 0 0; color: var(--muted); font-size: 14px }
+article, details {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 16px;
+  padding: 15px; margin: 10px 0; box-shadow: var(--shadow);
+}
+article { --status: var(--muted); border-inline-start: 4px solid var(--status) }
+article p { margin: 8px 0; color: var(--muted); font-size: 14px }
+article button { margin-top: 4px; font-size: 14px }
+.lesson-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px }
+.lesson-heading strong { display: block; overflow-wrap: anywhere }
+.lesson-time { display: block; margin-bottom: 4px; color: var(--muted); font-variant-numeric: tabular-nums }
+.rate {
+  flex: none; padding: 5px 9px; border-radius: 8px;
+  background: var(--badge, var(--bg)); color: var(--status);
+  font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums;
+}
+.green { --status: #236548; --badge: #dcefe1 }
+.yellow { --status: #77520c; --badge: #fff0bd }
+.red { --status: #a13a36; --badge: #ffded8 }
+[data-theme="dark"] .green { --status: #afe0be; --badge: #244635 }
+[data-theme="dark"] .yellow { --status: #ffdd87; --badge: #463a1e }
+[data-theme="dark"] .red { --status: #fdb5ac; --badge: #4a2a27 }
+summary { cursor: pointer; font-weight: 650 }
+output { display: block; color: var(--error) }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
+.attendance-reminder {
+  width: fit-content; padding: 4px 8px; border-radius: 6px; background: var(--notice);
+  color: var(--notice-ink); font-size: 14px; font-weight: 650;
+}
+article .attendance-reminder { color: var(--notice-ink) }
+@media (max-width: 420px) {
+  nav button { flex: 1 1 44% }
+  .week-nav button { font-size: 14px; padding-inline: 8px }
+}
 </style><main><small id="date"></small><header class="heading"><h1>SkipCalc</h1><button id="theme" type="button" aria-pressed="false">Tryb ciemny</button></header><nav><button id="today">Dzisiaj</button><button id="week">Tydzień</button><button id="historyBtn">Stan początkowy</button><button id="importBtn">Import</button></nav>
-<section hidden id="review"><h2>Plan odczytany z dziennika</h2><label>Plan obowiązuje od poniedziałku<input id="monday" type="date"></label><pre id="items"></pre><button id="accept">Zapisz tydzień</button> <button id="cancel">Anuluj</button></section><section id="plan"><div id="weekNav" class="week-nav" hidden><button type="button" id="prevWeek">← Poprzedni tydzień</button><button type="button" id="currentWeek">Bieżący</button><button type="button" id="nextWeek">Następny tydzień →</button></div><p id="weekRange" aria-live="polite"></p><label>Data planu<input type="date" id="selected"></label><label>Frekwencja za<select id="period"><option>Rok szkolny</option><option>I półrocze</option><option>II półrocze</option></select></label><p id="attendanceSummary" class="attendance-reminder" role="status" hidden></p><div id="list"></div></section>
+<section hidden id="review"><h2>Plan odczytany z dziennika</h2><label>Plan obowiązuje od poniedziałku<input id="monday" type="date"></label><pre id="items"></pre><button id="accept">Zapisz tydzień</button> <button id="cancel">Anuluj</button></section><section id="plan"><div id="weekNav" class="week-nav" hidden><button type="button" id="prevWeek">← Poprzedni tydzień</button><button type="button" id="currentWeek">Bieżący</button><button type="button" id="nextWeek">Następny tydzień →</button></div><p id="weekRange" aria-live="polite"></p><div class="filters"><label>Data planu<input type="date" id="selected"></label><label>Frekwencja za<select id="period"><option>Rok szkolny</option><option>I półrocze</option><option>II półrocze</option></select></label></div><p id="attendanceSummary" class="attendance-reminder" role="status" hidden></p><div id="list"></div></section>
 <section id="baseline" hidden><h2>Stan początkowy</h2><p>Wpisz liczby z dziennika do wskazanego dnia włącznie. Późniejsze lekcje doliczą się po oznaczeniu obecności.</p><form id="baseForm"><label>Przedmiot<select id="subject" required></select></label><label>Okres<select id="scope"><option>Rok szkolny</option><option>I półrocze</option><option>II półrocze</option></select></label><label>Stan na koniec dnia<input id="cutoff" type="date" required></label><label>Obecności<input id="present" inputmode="numeric" type="number" min="0" required></label><label>Wszystkie rozliczone lekcje<input id="total" inputmode="numeric" type="number" min="0" required></label><label id="leftLabel">Pozostałe lekcje od tej daty (opcjonalnie)<input id="left" inputmode="numeric" type="number" min="0"></label><button class="primary">Zapisz stan</button></form><details id="baselineBatch"><summary>Wklej zestaw frekwencji</summary><form id="batchForm"><label>Zestaw frekwencji<textarea id="batchText" required rows="5" spellcheck="false" style="width:100%" placeholder="Data, a pod nią przedmiot | obecności | rozliczone lekcje"></textarea></label><button class="primary">Zapisz zestaw</button><output id="batchMessage" role="status"></output></form></details><details><summary>Kopia danych</summary><p>Kopia zawiera plan i frekwencję z bieżącego roku szkolnego. Zachowaj plik w aplikacji Pliki, żeby móc go wczytać pod nowym adresem.</p><button id="backupExport" type="button">Zapisz kopię</button><label>Wczytaj kopię<input id="backupImport" type="file" accept=".json,application/json"></label><output id="backupMessage" role="status"></output></details><details><summary>Podział na półrocza</summary><label>Pierwszy dzień II półrocza w szkole<input id="split" type="date"></label></details></section><section id="setup" hidden><h2>Plan z GPE</h2><button class="primary" id="pastePlan">Wklej plan ze schowka</button><label id="manualPaste" hidden>Przytrzymaj pole i wybierz Wklej<input id="planText" autocomplete="off"></label><details><summary>Skonfiguruj „Pobierz plan” w Safari</summary><p>W Skrótach utwórz „Pobierz plan”, włącz arkusz udostępniania i dodaj „Uruchom JavaScript na stronie internetowej” z danymi wejściowymi skrótu. Wklej poniższy kod. Dodaj czynność „Kopiuj do schowka” z wynikiem poprzedniej czynności.</p><pre id="scheduleCode"></pre><button id="copySchedule">Kopiuj kod planu</button><p>W Safari otwórz w GPE tygodniowy plan, wybierz Udostępnij → Pobierz plan. Wróć do otwartego SkipCalc i wybierz Import → Wklej plan ze schowka. Sprawdź odczytane lekcje i datę poniedziałku. Plan będzie obowiązywać od wskazanego poniedziałku aż do następnego zapisanego planu.</p></details></section><output role="status" id="msg"></output></main><script src="main.js"></script></html>

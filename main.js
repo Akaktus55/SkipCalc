@@ -84,21 +84,17 @@ function tally(subject,scope) {
 function lessonCard(lesson,date,clock) {
   const t=tally(lesson.name,state.period);
   const card=element('article','');
-  const below45 = t.rate !== null && t.rate < 45;
-  card.className=below45?'deep-red':t.rate==null?'gray':t.rate>65?'green':t.rate<55?'red':'yellow';
-  const heading=element('strong',lesson.time+' · '+lesson.name);
+  card.className=t.rate==null?'gray':t.rate>65?'green':t.rate<55?'red':'yellow';
+  const heading=element('div','');
+  heading.className='lesson-heading';
+  const title=element('div','');
+  const time=element('small',lesson.time);
+  time.className='lesson-time';
+  title.append(time,element('strong',lesson.name));
   const rate=element('span',t.rate==null?'Brak danych':t.rate.toLocaleString('pl',{maximumFractionDigits:1})+'%');
-  rate.className='rate';card.append(rate,heading);
+  rate.className='rate';heading.append(title,rate);card.append(heading);
   const note=t.base && !t.base.counts?'Poprzedni procent · uzupełnij liczby w stanie początkowym':t.total ? t.present+' / '+t.total+' rozliczonych lekcji'+(t.base?'':' · od pierwszego wpisu'):'Brak rozliczonych lekcji';
   card.append(element('p',note));
-  if (below45) {
-    const warning = element('p','');
-    warning.className='attendance-warning';
-    const skull = element('span','💀');
-    skull.setAttribute('aria-hidden','true');
-    warning.append(skull,' Egzekucja zaplanowana na kolejne zebranie klasowe');
-    card.append(warning);
-  }
   if (state.period!=='Rok szkolny' && !state.split) card.append(element('p','Ustaw datę II półrocza w stanie początkowym, aby doliczać wpisy dzienne.'));
   const annual=tally(lesson.name,'Rok szkolny');
   if (annual.base?.counts?.[2]!=null) {
