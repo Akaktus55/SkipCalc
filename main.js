@@ -1,0 +1,327 @@
+const el = id => document.getElementById(id);
+const days = ['Niedziela','Poniedziałek','Wtorek','Środa','Czwartek','Piątek','Sobota'];
+const now = new Date();
+const year = now.getFullYear() - (now.getMonth() < 8 ? 1 : 0);
+const key = 'moj-plan-' + year;
+let state = JSON.parse(localStorage.getItem(key) || '{"lessons":[],"results":[],"period":"Rok szkolny"}');
+function mondayKey(date) {
+  const start = new Date(date);
+  start.setDate(start.getDate() - (start.getDay()+6)%7);
+  return [start.getFullYear(),String(start.getMonth()+1).padStart(2,'0'),String(start.getDate()).padStart(2,'0')].join('-');
+}
+const normalize = text => text.trim().replace(/\s+/g,' ').toLocaleLowerCase('pl');
+const pe = 'Wychowanie fizyczne';
+function canonicalSubject(name) {
+  return /^(wychowanie fizyczne|wf|w\.f\.)(?:$|[\s[(:–—-])/i.test(normalize(name)) ? pe : name;
+}
+const subjectKey = name => normalize(canonicalSubject(name).replace(/\s*\[[^\]]+\]\s*$/, ''));
+const element = (tag,text) => Object.assign(document.createElement(tag),{textContent:text});
+const iso = date => [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+const localDate = value => new Date(value+'T12:00:00');
+const today = iso(now);
+const yesterday = new Date(now);
+yesterday.setDate(now.getDate()-1);
+let view='today';
+function save(next) {
+  localStorage.setItem(key,JSON.stringify(next));
+  state=next;
+}
+function canonicalLessons(rows) {
+  const peSlots = new Set();
+  return rows.flatMap(lesson => {
+    const name=canonicalSubject(lesson.name);
+    if (name!==pe) return [lesson];
+    const slot=lesson.day+' '+lesson.time;
+    if (peSlots.has(slot)) return [];
+    peSlots.add(slot);
+    return [{...lesson,name}];
+  });
+}
+function migratePE() {
+  const results=state.results.filter(r=>canonicalSubject(r.subject)!==pe || r.subject===pe);
+  for (const result of state.results) {
+    if (canonicalSubject(result.subject)===pe && !results.some(r=>r.subject===pe && r.scope===result.scope)) {
+      results.push({...result,subject:pe});
+    }
+  }
+  const marks={...state.marks};
+  for (const [id,mark] of Object.entries(marks)) {
+    if (canonicalSubject(mark.subject)!==pe || mark.subject===pe) continue;
+    const [,time]=JSON.parse(id);
+    const canonicalId=JSON.stringify([mark.date,time,normalize(pe)]);
+    marks[canonicalId] ??= {...mark,subject:pe};
+    delete marks[id];
+  }
+  save({...state,lessons:canonicalLessons(state.lessons),
+    weeks:Object.fromEntries(Object.entries(state.weeks || {}).map(([week,rows])=>[week,canonicalLessons(rows)])),
+    results,marks,peCanonical:true});
+}
+if (!state.peCanonical) migratePE();
+
+function baseline(subject,scope) {
+  return state.results.find(r=>subjectKey(r.subject)===subjectKey(subject) && r.scope===scope);
+}
+function tally(subject,scope) {
+  const base=baseline(subject,scope);
+  let present=base?.counts?.[0] || 0, total=base?.counts?.[1] || 0;
+  let added=0;
+  const cutoff=base?.cutoff || (base?.counts ? iso(new Date(base.updated)) : '');
+  for (const mark of Object.values(state.marks || {})) {
+    if (subjectKey(mark.subject)!==subjectKey(subject) || mark.date<=cutoff) continue;
+    if (scope!=='Rok szkolny' && (!state.split || scope!==(mark.date<state.split?'I półrocze':'II półrocze'))) continue;
+    total++;
+    added++;
+    if (mark.present) present++;
+  }
+  return {present,total,added,base,rate:base && !base.counts ? base.value : total ? 100*present/total : null};
+}
+function lessonCard(lesson,date) {
+  const t=tally(lesson.name,state.period);
+  const card=element('article','');
+  card.className=t.rate==null?'gray':t.rate>65?'green':t.rate<55?'red':'yellow';
+  const heading=element('strong',lesson.time+' · '+lesson.name);
+  const rate=element('span',t.rate==null?'Brak danych':t.rate.toLocaleString('pl',{maximumFractionDigits:1})+'%');
+  rate.className='rate';card.append(rate,heading);
+  const note=t.base && !t.base.counts?'Poprzedni procent · uzupełnij liczby w stanie początkowym':t.total ? t.present+' / '+t.total+' rozliczonych lekcji'+(t.base?'':' · od pierwszego wpisu'):'Brak rozliczonych lekcji';
+  card.append(element('p',note));
+  if (state.period!=='Rok szkolny' && !state.split) card.append(element('p','Ustaw datę II półrocza w stanie początkowym, aby doliczać wpisy dzienne.'));
+  const annual=tally(lesson.name,'Rok szkolny');
+  if (annual.base?.counts?.[2]!=null) {
+    const left=Math.max(0,annual.base.counts[2]-annual.added);
+    const skip=Math.min(left,annual.present+left-Math.ceil((annual.total+left)/2));
+    card.append(element('p',skip<0?'Prognoza roczna poniżej 50%.':'Do końca roku możesz opuścić '+skip+' z '+left+' przewidywanych lekcji.'));
+  }
+  if (date>today) return card;
+  const key=JSON.stringify([date,lesson.time,normalize(lesson.name)]);
+  const mark=state.marks?.[key];
+  for (const [label,present] of [['Byłem',true],['Nie było mnie',false]]) {
+    const button=element('button',label);
+    const active=mark?.present===present;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-pressed',String(active));
+    button.onclick=()=>{
+      const marks={...state.marks};
+      if (active) delete marks[key];
+      else marks[key]={date,subject:lesson.name,present};
+      save({...state,marks});render();
+    };
+    card.append(button,' ');
+  }
+  if (t.base?.cutoff && date<=t.base.cutoff) card.append(element('p','Ta data jest już uwzględniona w stanie początkowym.'));
+  return card;
+}
+function loadBase() {
+  const base=baseline(el('subject').value,el('scope').value);
+  el('cutoff').value=base?.cutoff || (base?.counts ? iso(new Date(base.updated)) : iso(yesterday));
+  for (const [i,id] of ['present','total','left'].entries()) el(id).value=base?.counts?.[i] ?? '';
+  el('leftLabel').hidden=el('scope').value!=='Rok szkolny';
+}
+function render() {
+  const selected=localDate(el('selected').value || today);
+  const week=mondayKey(selected);
+  const lessons=state.weeks?.[week] || state.lessons;
+  el('setup').hidden=view!=='importBtn';
+  el('baseline').hidden=view!=='historyBtn';
+  el('plan').hidden=!['week','today'].includes(view);
+  for (const id of ['today','week','historyBtn','importBtn']) el(id).classList.toggle('active',id===view);
+  el('period').value=state.period;
+  if (view==='historyBtn') {
+    const subjects=[...lessons.map(l=>l.name),...Object.values(state.weeks || {}).flat().map(l=>l.name),...state.results.map(r=>r.subject)];
+    const names=[...new Map(subjects.map(name=>[subjectKey(name),name])).values()].sort((a,b)=>a.localeCompare(b,'pl'));
+    const previous=el('subject').value;
+    el('subject').replaceChildren(...names.map(name=>new Option(name,name)));
+    if (names.includes(previous)) el('subject').value=previous;
+    el('split').value=state.split || '';
+    loadBase();
+    if (!names.length) el('msg').textContent='Najpierw zaimportuj tydzień w zakładce Import.';
+  }
+  const list=el('list');list.replaceChildren();
+  for (const day of view==='week'?[1,2,3,4,5,6,0]:[selected.getDay()]) {
+    const date=localDate(week);date.setDate(date.getDate()+(day+6)%7);
+    list.append(element('h2',days[day]+' · '+date.toLocaleDateString('pl',{day:'numeric',month:'long'})));
+    const rows=lessons.filter(l=>l.day===day).sort((a,b)=>a.time.localeCompare(b.time));
+    if (!rows.length) list.append(element('small','Brak zapisanych lekcji.'));
+    for (const lesson of rows) list.append(lessonCard(lesson,iso(date)));
+  }
+}
+el('date').textContent=now.toLocaleDateString('pl',{weekday:'long',day:'numeric',month:'long'});
+el('selected').value=today;el('selected').onchange=render;
+el('cutoff').max=today;
+for (const id of ['today','week','historyBtn','importBtn']) el(id).onclick=()=>{
+  view=id;if(id==='today') el('selected').value=today;
+  el('msg').textContent='';render();
+};
+el('period').onchange=()=>{save({...state,period:el('period').value});render()};
+el('subject').onchange=loadBase;el('scope').onchange=loadBase;
+el('split').onchange=()=>{save({...state,split:el('split').value});render()};
+el('baseForm').onsubmit=event=>{
+  event.preventDefault();
+  const subject=el('subject').value,scope=el('scope').value;
+  const present=Number(el('present').value),total=Number(el('total').value);
+  if (present>total) {el('msg').textContent='Liczba obecności przekracza liczbę rozliczonych lekcji.';return}
+  const left=scope==='Rok szkolny' && el('left').value!==''?Number(el('left').value):null;
+  const old=baseline(subject,scope);
+  const results=state.results.filter(r=>r!==old);
+  results.push({subject,scope,cutoff:el('cutoff').value,counts:[present,total,left],updated:Date.now()});
+  save({...state,results});
+  el('msg').textContent='Zapisano stan · '+subject;
+};
+const themeButton = el('theme');
+const themeKey = 'moj-plan-theme';
+function applyTheme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  themeButton.setAttribute('aria-pressed', String(dark));
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#121c18' : '#164f42';
+}
+applyTheme(localStorage.getItem(themeKey) === 'dark');
+themeButton.onclick = () => {
+  const dark = themeButton.getAttribute('aria-pressed') !== 'true';
+  localStorage.setItem(themeKey, dark ? 'dark' : 'light');
+  applyTheme(dark);
+};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+render();
+
+fetch('schedule.txt').then(r=>r.text()).then(code=>{
+  el('scheduleCode').textContent=code.replace('APP_URL',location.origin+location.pathname);
+});
+el('copySchedule').onclick=async()=>{
+  try {await navigator.clipboard.writeText(el('scheduleCode').textContent);el('msg').textContent='Skopiowano kod planu.'}
+  catch {el('msg').textContent='Skopiuj zaznaczony kod ręcznie.'}
+};
+let incoming;
+function previewImport(fragment) {
+  el('review').hidden=true;
+  el('msg').textContent='';
+  if (fragment.startsWith('#blad-planu=')) {
+    const report = new URLSearchParams(fragment.slice(1)).get('blad-planu');
+    el('review').hidden = true;
+    el('msg').textContent = 'Import zatrzymany. ' + report.slice(0,240);
+    el('msg').scrollIntoView();
+    return;
+  }
+  if (!fragment.startsWith('#plan=')) return;
+  try {
+    const rows=JSON.parse(decodeURIComponent(fragment.slice(6)));
+    if (!Array.isArray(rows) || rows.length>200 || !rows.every(l=>l && typeof l.name==='string' && l.name.trim() && l.name.length<=160 && Number.isInteger(l.day) && l.day>=0 && l.day<=6 && /^([01]\d|2[0-3]):[0-5]\d$/.test(l.time))) throw Error();
+    incoming=canonicalLessons(rows);
+    el('monday').value=mondayKey(new Date());
+    el('items').textContent=incoming.map(l=>days[l.day]+' '+l.time+' · '+l.name).join('\n') || 'Pusty tydzień';
+    el('review').hidden=false;
+  } catch {el('msg').textContent='Nie można odczytać planu.'}
+  if (!el('review').hidden) el('review').scrollIntoView();
+}
+function inspectImport() {
+  if (!/^#(plan|blad-planu)=/.test(location.hash)) return;
+  previewImport(location.hash);
+  history.replaceState(null,'',location.pathname+location.search);
+}
+el('accept').onclick=()=>{
+  const date=el('monday').value;
+  if (!date || new Date(date+'T12:00:00').getDay()!==1) return el('msg').textContent='Wybierz datę poniedziałku.';
+  save({...state,weeks:{...state.weeks,[date]:incoming}});
+  el('review').hidden=true;view='week';el('selected').value=date;render();el('msg').textContent='Zapisano tydzień od '+date+'.';
+};
+el('cancel').onclick=()=>{el('review').hidden=true};
+window.addEventListener('hashchange',inspectImport);
+inspectImport();
+
+function receivePlan(text) {
+  let link;
+  try { link = new URL(text.trim()); } catch {}
+  if (!link || link.origin !== location.origin || !/^#(plan|blad-planu)=/.test(link.hash)) {
+    el('review').hidden=true;
+    el('msg').textContent='Schowek nie zawiera wyniku skrótu Pobierz plan.';
+    return;
+  }
+  previewImport(link.hash);
+  el('manualPaste').hidden=true;
+  el('planText').value='';
+}
+el('pastePlan').onclick=async()=>{
+  try {receivePlan(await navigator.clipboard.readText());}
+  catch {
+    el('manualPaste').hidden=false;
+    el('planText').focus();
+  }
+};
+el('planText').oninput=()=>receivePlan(el('planText').value);
+
+el('batchForm').onsubmit = event => {
+  event.preventDefault();
+  const status=el('batchMessage');
+  const [cutoff,...lines]=el('batchText').value.trim().split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const scope='Rok szkolny';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoff || '') || iso(localDate(cutoff))!==cutoff ||
+      cutoff<year+'-09-01' || cutoff>today || !lines.length) {
+    status.textContent='Wpisz datę z bieżącego roku szkolnego i co najmniej jeden przedmiot.';
+    return;
+  }
+  const batch=new Map();
+  for (const line of lines) {
+    const [name,present,total,...extra]=line.split('|').map(field=>field.trim());
+    const subject=canonicalSubject(name);
+    if (!subject || subject.length>160 || extra.length || !/^\d{1,5}$/.test(present ?? '') ||
+        !/^\d{1,5}$/.test(total ?? '') || Number(present)>Number(total) || batch.has(subjectKey(subject))) {
+      status.textContent='Sprawdź wiersz: '+line.slice(0,120);
+      return;
+    }
+    batch.set(subjectKey(subject),{subject,scope,cutoff,counts:[Number(present),Number(total),null],updated:Date.now()});
+  }
+  const results=state.results.filter(record=>{
+    const incoming=batch.get(subjectKey(record.subject));
+    if (record.scope!==scope || !incoming) return true;
+    const previousDate=record.cutoff || (record.counts ? iso(new Date(record.updated)) : '');
+    if (previousDate>cutoff) {
+      batch.delete(subjectKey(record.subject));
+      return true;
+    }
+    if (previousDate===cutoff) incoming.counts[2]=record.counts?.[2] ?? null;
+    return false;
+  });
+  const retained=lines.length-batch.size;
+  save({...state,results:[...results,...batch.values()],period:scope});
+  el('batchText').value='';
+  el('scope').value=scope;
+  render();
+  status.textContent='Zapisano stan dla '+batch.size+' przedmiotów.'+(retained?' Zachowano nowsze dane: '+retained+'.':'');
+};
+
+el('backupExport').onclick=()=>{
+  const data=JSON.stringify({format:'moj-plan',version:1,year,state});
+  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download='SkipCalc-'+year+'.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+};
+el('backupImport').onchange=async event=>{
+  const file=event.target.files[0];
+  event.target.value='';
+  if (!file) return;
+  const message=el('backupMessage');
+  try {
+    if (file.size>2_000_000) throw Error();
+    const backup=JSON.parse(await file.text());
+    const data=backup.state;
+    const validLesson=l=>typeof l?.name==='string' && Number.isInteger(l.day) &&
+      l.day>=0 && l.day<=6 && /^\d{2}:\d{2}$/.test(l.time);
+    if (backup.format!=='moj-plan' || backup.version!==1 || backup.year!==year ||
+        !Array.isArray(data?.lessons) || !data.lessons.every(validLesson) ||
+        !Object.values(data.weeks || {}).every(rows=>Array.isArray(rows) && rows.every(validLesson)) ||
+        !Array.isArray(data.results) || !data.results.every(r=>typeof r?.subject==='string') ||
+        !Object.values(data.marks || {}).every(m=>typeof m?.subject==='string' && typeof m.date==='string' && typeof m.present==='boolean')) throw Error();
+    const hasData=state.lessons.length || state.results.length ||
+      Object.keys(state.weeks || {}).length || Object.keys(state.marks || {}).length;
+    if (hasData && !window.confirm('Zastąpić bieżący plan i frekwencję danymi z kopii?')) return;
+    save(data);
+    if (!state.peCanonical) migratePE();
+    render();
+    message.textContent='Wczytano kopię planu i frekwencji.';
+  } catch {
+    message.textContent='Nie można wczytać tego pliku. Wybierz kopię SkipCalc z bieżącego roku szkolnego.';
+  }
+};

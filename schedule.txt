@@ -1,0 +1,140 @@
+// Pobierz plan · wersja 5
+function readTable(table) {
+  const daysOfWeek = [
+    ['poniedziałek','pon','pn'], ['wtorek','wt'], ['środa','śr'],
+    ['czwartek','czw','cz'], ['piątek','pt'], ['sobota','sob','sb'], ['niedziela','niedz','nd']
+  ];
+  const rows = Array.from(table.rows);
+  const columns = row => Array.from(row.cells, cell => {
+    const words = cell.textContent.toLocaleLowerCase('pl').match(/[a-ząćęłńóśźż]+/g) || [];
+    return daysOfWeek.findIndex(names => names.some(name => words.includes(name)));
+  });
+  const header = rows.slice(0,8).findIndex(row => {
+    const days = columns(row);
+    return [0,1,2,3,4].every(n => days.includes(n));
+  });
+  if (header < 0) return null;
+  const days = columns(rows[header]);
+  const lessons = [];
+  let slots = 0;
+  for (const row of rows.slice(header+1)) {
+    if (row.cells.length !== days.length || Array.from(row.cells).some(c=>c.rowSpan!==1 || c.colSpan!==1))
+      throw Error('Nierozpoznany układ tabeli.');
+    const timeText = Array.from(row.cells).filter((_,i)=>days[i]<0).map(c=>c.innerText).join(' ');
+    const time = timeText.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (!time) throw Error('Nie rozpoznano godzin.');
+    slots++;
+    days.forEach((day,i)=>{
+      if (day < 0) return;
+      const cell = row.cells[i];
+      const text = cell.innerText.trim();
+      if (!text || /^[-–—]$/.test(text)) return;
+      if (/odwołan|zastępstw/i.test(text) || cell.querySelector('s,del,strike'))
+        throw Error('Plan zawiera zmianę wymagającą rozpoznania oznaczeń GPE.');
+      const name = text.split('\n')[0].trim();
+      lessons.push({name,day:(day+1)%7,time:time[1].padStart(2,'0')+':'+time[2]});
+    });
+  }
+  if (slots) return lessons;
+  return null;
+}
+function readVisiblePlan(source) {
+  const weekdays = ['poniedziałek','wtorek','środa','czwartek','piątek'];
+  const walker = source.createTreeWalker(source.body, 4);
+  const parts = [];
+  const range = source.createRange();
+  let node;
+  while ((node = walker.nextNode())) {
+    const text = node.textContent.trim();
+    if (!text || node.parentElement.closest('script,style,template')) continue;
+    range.selectNodeContents(node);
+    const rect = range.getBoundingClientRect();
+    if (rect.width && rect.height) parts.push({
+      text, parent:node.parentElement, x:rect.left+rect.width/2, y:rect.top+rect.height/2
+    });
+  }
+  const headers = weekdays.map(day=>parts.find(p=>p.text.toLocaleLowerCase('pl').split(/[^a-ząćęłńóśźż]+/).includes(day)));
+  if (headers.some(h=>!h)) return null;
+  const gap = (headers[4].x-headers[0].x)/4;
+  if (gap<=0 || headers.some((h,i)=>Math.abs(h.x-headers[0].x-i*gap)>gap*.35 || Math.abs(h.y-headers[0].y)>24)) return null;
+  const hours = parts.filter(p=>p.y>headers[0].y && p.x<headers[0].x-gap*.45 &&
+    p.x>headers[0].x-gap*1.6 && /\b\d{1,2}:\d{2}\b/.test(p.text)).sort((a,b)=>a.y-b.y);
+  const times = hours.flatMap(p=>Array.from(p.text.matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g),m=>({
+    time:m[1].padStart(2,'0')+':'+m[2],y:p.y
+  })));
+  if (!times.length || times.length%2) throw Error('Rozpoznano dni, ale nie pary godzin lekcji.');
+  const slots = [];
+  for (let i=0;i<times.length;i+=2) {
+    const [start,end]=times.slice(i,i+2);
+    if (start.time>=end.time || (i && start.time<times[i-1].time)) throw Error('Nie można rozdzielić godzin lekcji.');
+    slots.push({time:start.time,y:(start.y+end.y)/2,cells:weekdays.map(()=>[])});
+  }
+  function struck(part) {
+    for (let p=part.parent;p;p=p.parentElement)
+      if (source.defaultView.getComputedStyle(p).textDecorationLine.includes('line-through')) return true;
+    return false;
+  }
+  for (const part of parts) {
+    const day=Math.round((part.x-headers[0].x)/gap);
+    if (day<0 || day>4 || part.y<=headers[0].y || /^\d{2}\.\d{2}\.\d{4}$/.test(part.text)) continue;
+    const slot=slots.reduce((a,b)=>Math.abs(a.y-part.y)<=Math.abs(b.y-part.y)?a:b);
+    if (part.y>slots.at(-1).y+45 || struck(part)) continue;
+    slot.cells[day].push(part);
+  }
+  const lessons=[];
+  for (const slot of slots) slot.cells.forEach((parts,day)=>{
+    const words=[];
+    for (const part of parts) {
+      const text=part.text;
+      if (/^(?:\(?zastępstwo|\(?nieobecność|\(?uczniowie przychodzą|[-–—]$)/i.test(text)) break;
+      // The room code separates the subject from staff and substitution notes.
+      const subject=text.split(/(?:^|\s)(?:\d{1,3}[A-ZĄĆĘŁŃÓŚŹŻ]?|[A-Z]\d{1,3})(?=\s|$)/u)[0];
+      if (subject) words.push(subject);
+      if (subject!==text) break;
+    }
+    const name=words.join(' ').replace(/\s*\[[^\]]*\]\s*$/,'').replace(/\s+/g,' ').trim();
+    if (name) lessons.push({name,day:day+1,time:slot.time});
+  });
+  return lessons;
+}
+function readWeek() {
+  const sources = [document];
+  let blocked = 0;
+  let issue = '';
+  const shapes = [];
+  for (const source of sources) {
+    for (const frame of source.querySelectorAll('iframe')) {
+      if (!frame.getClientRects().length) continue;
+      const child = frame.contentDocument;
+      if (child && child.documentElement) sources.push(child);
+      else blocked++;
+    }
+    if (source.body) {
+      try {
+        const visible = readVisiblePlan(source);
+        if (visible) return visible;
+      } catch (error) { issue = error.message; }
+    }
+    for (const table of source.querySelectorAll('table')) {
+      if (!table.getClientRects().length) continue;
+      const widths = Array.from(table.rows).slice(0,3).map(row => row.cells.length);
+      shapes.push(table.rows.length + '×' + widths.join('/'));
+      try {
+        const lessons = readTable(table);
+        if (lessons) return lessons;
+      } catch (error) {
+        issue = error.message;
+      }
+    }
+  }
+  throw Error((issue || 'Nie rozpoznano planu.') + ' v5. Widoki: ' + sources.length +
+    ', ramki niedostępne: ' + blocked + '. Układ tabel: ' + (shapes.slice(0,12).join(', ') || 'brak'));
+}
+const appUrl = 'APP_URL';
+let fragment;
+try {
+  fragment = '#plan=' + encodeURIComponent(JSON.stringify(readWeek()));
+} catch (error) {
+  fragment = '#blad-planu=' + encodeURIComponent(error.message);
+}
+completion(appUrl + fragment);
