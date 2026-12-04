@@ -85,18 +85,23 @@ function marksFor(lesson,date) {
   return Object.entries(state.marks || {}).filter(([id,mark])=>
     mark.date===date && subjectKey(mark.subject)===subjectKey(lesson.name) && JSON.parse(id)[1]===lesson.time);
 }
-function substitutionForm(original,lesson,date,id) {
+const otherSubject = 'Inny przedmiot';
+function substitutionForm(original,lesson,date,id,subjects) {
   const panel=element('details','');
   panel.className='substitution';
   panel.append(element('summary',lesson.name===original.name?'Ustaw zastępstwo':'Zmień zastępstwo'));
   const form=document.createElement('form');
   const label=element('label','Przedmiot na zastępstwie');
-  const input=document.createElement('input');
-  input.required=true;
-  input.maxLength=160;
-  input.setAttribute('list','substitutionSubjects');
-  if (lesson.name!==original.name) input.value=lesson.name;
-  label.append(input);
+  const select=document.createElement('select');
+  select.required=true;
+  const placeholder=new Option('Wybierz przedmiot','');
+  placeholder.disabled=true;
+  const choices=subjects.filter(name=>subjectKey(name)!==subjectKey(original.name) &&
+    subjectKey(name)!==subjectKey(otherSubject));
+  choices.push(otherSubject);
+  select.append(placeholder,...choices.map(name=>new Option(name,name)));
+  select.value=choices.find(name=>subjectKey(name)===subjectKey(lesson.name)) || '';
+  label.append(select);
   const submit=element('button','Zapisz zastępstwo');
   submit.className='primary';
   form.append(label,submit);
@@ -119,7 +124,7 @@ function substitutionForm(original,lesson,date,id) {
   }
   form.onsubmit=event=>{
     event.preventDefault();
-    const name=canonicalSubject(input.value.trim());
+    const name=select.value;
     if (name) changeSubject(name);
   };
   if (lesson.name!==original.name) {
@@ -131,7 +136,7 @@ function substitutionForm(original,lesson,date,id) {
   panel.append(form);
   return panel;
 }
-function lessonCard(original,date,clock) {
+function lessonCard(original,date,clock,subjects) {
   const substitutionId=JSON.stringify([date,original.time,subjectKey(original.name)]);
   const replacement=state.substitutions?.[substitutionId];
   const lesson=replacement ? {...original,name:replacement} : original;
@@ -156,7 +161,7 @@ function lessonCard(original,date,clock) {
     const skip=Math.min(left,annual.present+left-Math.ceil((annual.total+left)/2));
     card.append(element('p',skip<0?'Prognoza roczna poniżej 50%.':'Do końca roku możesz opuścić '+skip+' z '+left+' przewidywanych lekcji.'));
   }
-  const editor=substitutionForm(original,lesson,date,substitutionId);
+  const editor=substitutionForm(original,lesson,date,substitutionId,subjects);
   if (date>iso(clock)) {
     card.append(editor);
     return card;
@@ -216,7 +221,6 @@ function render() {
   const subjects=[...state.lessons.map(l=>l.name),...Object.values(plans).flat().map(l=>l.name),
     ...Object.values(state.substitutions || {}),...state.results.map(r=>r.subject)];
   const names=[...new Map(subjects.map(name=>[subjectKey(name),name])).values()].sort((a,b)=>a.localeCompare(b,'pl'));
-  el('substitutionSubjects').replaceChildren(...names.map(name=>new Option(name,name)));
   if (view==='historyBtn') {
     const previous=el('subject').value;
     el('subject').replaceChildren(...names.map(name=>new Option(name,name)));
@@ -232,7 +236,7 @@ function render() {
     list.append(element('h2',days[day]+' · '+date.toLocaleDateString('pl',{day:'numeric',month:'long'})));
     const rows=lessons.filter(l=>l.day===day).sort((a,b)=>a.time.localeCompare(b.time));
     if (!rows.length) list.append(element('small','Brak zapisanych lekcji.'));
-    for (const lesson of rows) list.append(lessonCard(lesson,iso(date),clock));
+    for (const lesson of rows) list.append(lessonCard(lesson,iso(date),clock,names));
   }
   const unmarked=list.querySelectorAll('.attendance-reminder').length;
   el('attendanceSummary').hidden=!unmarked;
