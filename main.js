@@ -127,7 +127,15 @@ function loadBase() {
 function render() {
   const selected=localDate(el('selected').value || today);
   const week=mondayKey(selected);
-  const lessons=state.weeks?.[week] || state.lessons;
+  const plans=state.weeks || {};
+  const effectiveWeek=Object.keys(plans).sort().reverse().find(start=>start<=week);
+  const lessons=effectiveWeek ? plans[effectiveWeek] : state.lessons;
+  el('weekNav').hidden=view!=='week';
+  el('weekRange').hidden=view!=='week';
+  const sunday=localDate(week);
+  sunday.setDate(sunday.getDate()+6);
+  const dateOptions={day:'numeric',month:'long',year:'numeric'};
+  el('weekRange').textContent=localDate(week).toLocaleDateString('pl',dateOptions)+' – '+sunday.toLocaleDateString('pl',dateOptions);
   el('setup').hidden=view!=='importBtn';
   el('baseline').hidden=view!=='historyBtn';
   el('plan').hidden=!['week','today'].includes(view);
@@ -154,6 +162,15 @@ function render() {
 }
 el('date').textContent=now.toLocaleDateString('pl',{weekday:'long',day:'numeric',month:'long'});
 el('selected').value=today;el('selected').onchange=render;
+function moveWeek(direction) {
+  const date=localDate(mondayKey(localDate(el('selected').value || today)));
+  date.setDate(date.getDate()+direction*7);
+  el('selected').value=iso(date);
+  render();
+}
+el('prevWeek').onclick=()=>moveWeek(-1);
+el('nextWeek').onclick=()=>moveWeek(1);
+el('currentWeek').onclick=()=>{el('selected').value=iso(new Date());render()};
 el('cutoff').max=today;
 for (const id of ['today','week','historyBtn','importBtn']) el(id).onclick=()=>{
   view=id;if(id==='today') el('selected').value=today;
@@ -227,7 +244,7 @@ el('accept').onclick=()=>{
   const date=el('monday').value;
   if (!date || new Date(date+'T12:00:00').getDay()!==1) return el('msg').textContent='Wybierz datę poniedziałku.';
   save({...state,weeks:{...state.weeks,[date]:incoming}});
-  el('review').hidden=true;view='week';el('selected').value=date;render();el('msg').textContent='Zapisano tydzień od '+date+'.';
+  el('review').hidden=true;view='week';el('selected').value=date;render();el('msg').textContent='Plan obowiązuje od '+date+' do następnego zapisanego planu.';
 };
 el('cancel').onclick=()=>{el('review').hidden=true};
 window.addEventListener('hashchange',inspectImport);
