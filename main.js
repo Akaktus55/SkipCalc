@@ -229,7 +229,10 @@ inspectImport();
 function receivePlan(text) {
   let link;
   try { link = new URL(text.trim()); } catch {}
-  if (!link || link.origin !== location.origin || !/^#(plan|blad-planu)=/.test(link.hash)) {
+  const legacyPreview = link?.protocol === 'https:' &&
+    /^[a-f0-9]+--3000--preview\.chatgpt\.site$/.test(link.hostname);
+  // Only the validated fragment is used. Importing never opens the clipboard URL.
+  if (!link || (!legacyPreview && link.origin !== location.origin) || !/^#(plan|blad-planu)=/.test(link.hash)) {
     el('review').hidden=true;
     el('msg').textContent='Schowek nie zawiera wyniku skrótu Pobierz plan.';
     return;
