@@ -81,7 +81,60 @@ function tally(subject,scope) {
   }
   return {present,total,added,base,cutoff,rate:base && !base.counts ? base.value : total ? 100*present/total : null};
 }
-function lessonCard(lesson,date,clock) {
+function marksFor(lesson,date) {
+  return Object.entries(state.marks || {}).filter(([id,mark])=>
+    mark.date===date && subjectKey(mark.subject)===subjectKey(lesson.name) && JSON.parse(id)[1]===lesson.time);
+}
+function substitutionForm(original,lesson,date,id) {
+  const panel=element('details','');
+  panel.className='substitution';
+  panel.append(element('summary',lesson.name===original.name?'Ustaw zastępstwo':'Zmień zastępstwo'));
+  const form=document.createElement('form');
+  const label=element('label','Przedmiot na zastępstwie');
+  const input=document.createElement('input');
+  input.required=true;
+  input.maxLength=160;
+  input.setAttribute('list','substitutionSubjects');
+  if (lesson.name!==original.name) input.value=lesson.name;
+  label.append(input);
+  const submit=element('button','Zapisz zastępstwo');
+  submit.className='primary';
+  form.append(label,submit);
+  function changeSubject(name) {
+    const substitutions={...state.substitutions};
+    if (subjectKey(name)===subjectKey(original.name)) {
+      delete substitutions[id];
+      name=original.name;
+    } else substitutions[id]=name;
+    const marks={...state.marks};
+    const formerMarks=marksFor(lesson,date);
+    const previousMark=formerMarks.at(-1)?.[1];
+    if (previousMark && subjectKey(lesson.name)!==subjectKey(name)) {
+      for (const [markId] of formerMarks) delete marks[markId];
+      const replacementId=JSON.stringify([date,lesson.time,normalize(name)]);
+      marks[replacementId]={...previousMark,subject:name};
+    }
+    save({...state,substitutions,marks});
+    render();
+  }
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const name=canonicalSubject(input.value.trim());
+    if (name) changeSubject(name);
+  };
+  if (lesson.name!==original.name) {
+    const reset=element('button','Przywróć lekcję z planu');
+    reset.type='button';
+    reset.onclick=()=>changeSubject(original.name);
+    form.append(' ',reset);
+  }
+  panel.append(form);
+  return panel;
+}
+function lessonCard(original,date,clock) {
+  const substitutionId=JSON.stringify([date,original.time,subjectKey(original.name)]);
+  const replacement=state.substitutions?.[substitutionId];
+  const lesson=replacement ? {...original,name:replacement} : original;
   const t=tally(lesson.name,state.period);
   const card=element('article','');
   card.className=t.rate==null?'gray':t.rate>65?'green':t.rate<55?'red':'yellow';
@@ -95,6 +148,7 @@ function lessonCard(lesson,date,clock) {
   rate.className='rate';heading.append(title,rate);card.append(heading);
   const note=t.base && !t.base.counts?'Poprzedni procent · uzupełnij liczby w stanie początkowym':t.total ? t.present+' / '+t.total+' rozliczonych lekcji'+(t.base?'':' · od pierwszego wpisu'):'Brak rozliczonych lekcji';
   card.append(element('p',note));
+  if (replacement) card.append(element('p','Zastępstwo za: '+original.name));
   if (state.period!=='Rok szkolny' && !state.split) card.append(element('p','Ustaw datę II półrocza w stanie początkowym, aby doliczać wpisy dzienne.'));
   const annual=tally(lesson.name,'Rok szkolny');
   if (annual.base?.counts?.[2]!=null) {
@@ -102,10 +156,13 @@ function lessonCard(lesson,date,clock) {
     const skip=Math.min(left,annual.present+left-Math.ceil((annual.total+left)/2));
     card.append(element('p',skip<0?'Prognoza roczna poniżej 50%.':'Do końca roku możesz opuścić '+skip+' z '+left+' przewidywanych lekcji.'));
   }
-  if (date>iso(clock)) return card;
+  const editor=substitutionForm(original,lesson,date,substitutionId);
+  if (date>iso(clock)) {
+    card.append(editor);
+    return card;
+  }
   const key=JSON.stringify([date,lesson.time,normalize(lesson.name)]);
-  const matchingMarks=Object.entries(state.marks || {}).filter(([id,mark])=>
-    mark.date===date && subjectKey(mark.subject)===subjectKey(lesson.name) && JSON.parse(id)[1]===lesson.time);
+  const matchingMarks=marksFor(lesson,date);
   const mark=matchingMarks.at(-1)?.[1];
   if (!mark && date>annual.cutoff && date>t.cutoff && new Date(date+'T'+lesson.time)<=clock) {
     const reminder=element('p','Frekwencja nieuzupełniona');
@@ -125,6 +182,7 @@ function lessonCard(lesson,date,clock) {
     };
     card.append(button,' ');
   }
+  card.append(editor);
   if (t.base?.cutoff && date<=t.base.cutoff) card.append(element('p','Ta data jest już uwzględniona w stanie początkowym.'));
   return card;
 }
@@ -155,9 +213,11 @@ function render() {
   el('plan').hidden=!['week','today'].includes(view);
   for (const id of ['today','week','historyBtn','importBtn']) el(id).classList.toggle('active',id===view);
   el('period').value=state.period;
+  const subjects=[...state.lessons.map(l=>l.name),...Object.values(plans).flat().map(l=>l.name),
+    ...Object.values(state.substitutions || {}),...state.results.map(r=>r.subject)];
+  const names=[...new Map(subjects.map(name=>[subjectKey(name),name])).values()].sort((a,b)=>a.localeCompare(b,'pl'));
+  el('substitutionSubjects').replaceChildren(...names.map(name=>new Option(name,name)));
   if (view==='historyBtn') {
-    const subjects=[...lessons.map(l=>l.name),...Object.values(state.weeks || {}).flat().map(l=>l.name),...state.results.map(r=>r.subject)];
-    const names=[...new Map(subjects.map(name=>[subjectKey(name),name])).values()].sort((a,b)=>a.localeCompare(b,'pl'));
     const previous=el('subject').value;
     el('subject').replaceChildren(...names.map(name=>new Option(name,name)));
     if (names.includes(previous)) el('subject').value=previous;
@@ -358,10 +418,12 @@ el('backupImport').onchange=async event=>{
     if (backup.format!=='moj-plan' || backup.version!==1 || backup.year!==year ||
         !Array.isArray(data?.lessons) || !data.lessons.every(validLesson) ||
         !Object.values(data.weeks || {}).every(rows=>Array.isArray(rows) && rows.every(validLesson)) ||
+        !Object.values(data.substitutions || {}).every(name=>typeof name==='string' && name.trim() && name.length<=160) ||
         !Array.isArray(data.results) || !data.results.every(r=>typeof r?.subject==='string') ||
         !Object.values(data.marks || {}).every(m=>typeof m?.subject==='string' && typeof m.date==='string' && typeof m.present==='boolean')) throw Error();
     const hasData=state.lessons.length || state.results.length ||
-      Object.keys(state.weeks || {}).length || Object.keys(state.marks || {}).length;
+      Object.keys(state.weeks || {}).length || Object.keys(state.marks || {}).length ||
+      Object.keys(state.substitutions || {}).length;
     if (hasData && !window.confirm('Zastąpić bieżący plan i frekwencję danymi z kopii?')) return;
     save(data);
     if (!state.peCanonical) migratePE();
